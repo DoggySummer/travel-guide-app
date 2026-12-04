@@ -12,6 +12,69 @@ import { DayChips } from './DayChips'
 const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? ''
 const MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAP_ID || 'DEMO_MAP_ID'
 
+// ── Google 지도 오류 수집 ─────────────────────────────────────
+// Google Maps는 키·결제·도메인 문제를 콘솔에만 남긴다. 모바일에서는 콘솔을 볼 수 없어서
+// 콘솔 메시지 중 Google Maps 것만 모아 지도 아래에 보여준다.
+const MAPS_ISSUE_HINTS: Record<string, string> = {
+  RefererNotAllowedMapError: 'Google Cloud → 사용자 인증 정보 → 이 키의 웹사이트 제한에 https://travel-guide-app-nu.vercel.app/* 를 추가하세요.',
+  ApiNotActivatedMapError: 'Google Cloud → API 및 서비스에서 "Maps JavaScript API"를 사용 설정하세요.',
+  ApiTargetBlockedMapError: '이 키의 API 제한 목록에 "Maps JavaScript API"를 추가하세요.',
+  BillingNotEnabledMapError: '이 키가 속한 Google Cloud 프로젝트에 결제 계정을 연결하세요.',
+  InvalidKeyMapError: 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY 값이 틀렸어요. Vercel 환경변수를 확인하고 다시 배포하세요.',
+  MissingKeyMapError: 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY가 비어 있어요. Vercel 환경변수에 넣고 다시 배포하세요.',
+  ExpiredKeyMapError: '키가 만료됐거나 잘못됐어요. 새 키를 발급해 Vercel 환경변수를 바꾸고 다시 배포하세요.',
+  DeletedApiProjectMapError: '키가 속한 Google Cloud 프로젝트가 삭제됐어요. 새 프로젝트에서 키를 발급하세요.',
+}
+
+const mapsIssues: string[] = []
+const issueListeners = new Set<() => void>()
+
+function recordMapsIssue(text: string) {
+  if (mapsIssues.includes(text)) return
+  mapsIssues.push(text)
+  issueListeners.forEach((fn) => fn())
+}
+
+if (typeof window !== 'undefined' && !(window as { __mapsIssueHook?: boolean }).__mapsIssueHook) {
+  ;(window as { __mapsIssueHook?: boolean }).__mapsIssueHook = true
+  for (const level of ['error', 'warn'] as const) {
+    const original = console[level].bind(console)
+    console[level] = (...args: unknown[]) => {
+      const text = args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ')
+      const match = text.match(/Google Maps JavaScript API (?:error|warning): (\w+)/)
+      if (match) recordMapsIssue(match[1])
+      original(...args)
+    }
+  }
+  ;(window as { gm_authFailure?: () => void }).gm_authFailure = () => recordMapsIssue('AuthFailure')
+}
+
+function MapsIssues() {
+  const [issues, setIssues] = useState<string[]>(() => [...mapsIssues])
+  useEffect(() => {
+    const update = () => setIssues([...mapsIssues])
+    issueListeners.add(update)
+    update()
+    return () => {
+      issueListeners.delete(update)
+    }
+  }, [])
+  if (issues.length === 0) return null
+  return (
+    <div className="mt-2 rounded-card border border-hairline bg-surface p-3">
+      <p className="text-label font-semibold text-ink">Google 지도 오류</p>
+      <ul className="mt-1 space-y-1">
+        {issues.map((code) => (
+          <li key={code} className="text-label text-body">
+            <span className="font-semibold">{code}</span>
+            {MAPS_ISSUE_HINTS[code] ? ` — ${MAPS_ISSUE_HINTS[code]}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 type Stop = { item: Item; order: number; lat: number; lng: number }
 
 function RouteLine({ stops }: { stops: Stop[] }) {
@@ -168,6 +231,8 @@ export function MapTab({
           </MapErrorBoundary>
         )}
       </div>
+
+      <MapsIssues />
 
       {hidden > 0 && (
         <p className="mt-2 text-label text-muted">위치를 확인하지 못한 장소 {hidden}곳은 지도에 표시하지 않았어요.</p>
