@@ -1,7 +1,7 @@
 'use client'
 
 import { APIProvider, AdvancedMarker, Map, useMap, useMapsLibrary } from '@vis.gl/react-google-maps'
-import { useEffect, useMemo, useState } from 'react'
+import { Component, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CategoryTag } from '@/components/CategoryTag'
 import { Sheet } from '@/components/Sheet'
 import { CATEGORY_PIN_COLOR, ROUTE_COLOR } from '@/lib/categories'
@@ -41,6 +41,53 @@ function FitBounds({ stops }: { stops: Stop[] }) {
     map.fitBounds(bounds, 48)
   }, [map, core, stops])
   return null
+}
+
+/**
+ * 지도가 첫 렌더(idle)를 마친 뒤에만 children을 그린다.
+ * 지도 내부가 준비되기 전에 AdvancedMarker를 붙이면 Google Maps 쪽에서
+ * "Cannot read properties of undefined (reading 'getRootNode')"가 간헐적으로 난다.
+ */
+function WhenMapReady({ children }: { children: ReactNode }) {
+  const map = useMap()
+  const [readyMap, setReadyMap] = useState<google.maps.Map | null>(null)
+  useEffect(() => {
+    if (!map) return
+    const listener = google.maps.event.addListenerOnce(map, 'idle', () => setReadyMap(map))
+    return () => listener.remove()
+  }, [map])
+  return map && readyMap === map ? <>{children}</> : null
+}
+
+/** 지도에서 예외가 나도 페이지 전체가 죽지 않게 지도 영역만 대체 화면으로 바꾼다. */
+class MapErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean; attempt: number }> {
+  state = { failed: false, attempt: 0 }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('지도 렌더 오류', error)
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+          <p className="text-content text-muted">지도를 불러오지 못했어요.</p>
+          <button
+            type="button"
+            onClick={() => this.setState((s) => ({ failed: false, attempt: s.attempt + 1 }))}
+            className="min-h-11 rounded-card border border-hairline bg-surface px-4 text-label font-semibold text-body"
+          >
+            다시 불러오기
+          </button>
+        </div>
+      )
+    }
+    return <div key={this.state.attempt} className="h-full w-full">{this.props.children}</div>
+  }
 }
 
 export function MapTab({
@@ -85,6 +132,7 @@ export function MapTab({
             이날은 지도에 표시할 장소가 없어요.
           </p>
         ) : (
+          <MapErrorBoundary>
           <APIProvider apiKey={API_KEY} language="ko" region="KR">
             <Map
               key={day.date}
@@ -96,6 +144,7 @@ export function MapTab({
               clickableIcons={false}
               className="h-full w-full"
             >
+              <WhenMapReady>
               {stops.map((stop) => (
                 <AdvancedMarker
                   key={stop.item.id}
@@ -112,9 +161,11 @@ export function MapTab({
                 </AdvancedMarker>
               ))}
               <RouteLine stops={stops} />
+              </WhenMapReady>
               <FitBounds stops={stops} />
             </Map>
           </APIProvider>
+          </MapErrorBoundary>
         )}
       </div>
 
