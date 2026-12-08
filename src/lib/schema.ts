@@ -114,9 +114,9 @@ export type Offers = z.infer<typeof OffersSchema>
 // 구조화 출력이 지원하지 않는 제약(정규식·min/max)은 넣지 않는다. 형식 확인은 서버 후처리에서 한다.
 
 export const AiItemSchema = z.object({
-  time: z.string().describe('HH:mm 24시간 형식'),
+  time: z.string().describe('HH:mm 24시간 형식. 이동 항목은 출발 시각, 나머지는 도착 시각'),
   placeName: z.string().describe('Google 지도에서 검색되는 장소 이름'),
-  category: CategorySchema,
+  category: CategorySchema.describe('이동은 역·공항·터미널에만 쓴다. 둘러보는 곳은 이동이 아니다'),
   description: z.string().describe('한두 문장 설명'),
   estCostKrw: z.number().int().describe('일행 전체 기준 원화 추정치, 무료면 0'),
   mustVisit: z.boolean().describe('사용자가 꼭 가고 싶다고 지정한 장소면 true'),

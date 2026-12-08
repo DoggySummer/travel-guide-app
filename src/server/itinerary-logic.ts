@@ -26,6 +26,50 @@ function nonNegative(n: number): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0
 }
 
+function toMinutes(time: string): number {
+  const [h, m] = time.split(':').map(Number)
+  return h * 60 + m
+}
+
+function fromMinutes(total: number): string {
+  const t = Math.max(0, Math.min(23 * 60 + 59, total))
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+}
+
+function stayName(input: PlanInput, offers: Offers, stay: Itinerary['stay']): string | null {
+  if (stay.kind === 'booked' && input.stay.mode === 'booked') return input.stay.name
+  if (stay.kind === 'offer') return offers.hotels.find((h) => h.offerId === stay.offerId)?.name ?? null
+  return null
+}
+
+/**
+ * 마지막 날이 공항(이동)으로 끝나는데 관광 뒤 숙소에 들르는 항목이 없으면, 짐을 찾는 숙소 항목을 이동 30분 전에 넣는다.
+ * 체크아웃 후 짐을 들고 하루 종일 다니는 일정을 막는다.
+ */
+export function ensureLuggagePickup(days: Day[], hotelName: string | null, makeId: () => string): void {
+  if (!hotelName || days.length < 2) return
+  const last = days[days.length - 1]
+  const items = last.items
+  const finalItem = items[items.length - 1]
+  if (!finalItem || finalItem.category !== '이동') return
+
+  const firstActivity = items.findIndex((i) => i.category !== '숙소' && i.category !== '이동')
+  if (firstActivity < 0 || firstActivity >= items.length - 1) return
+  const hasPickup = items.slice(firstActivity + 1, -1).some((i) => i.category === '숙소')
+  if (hasPickup) return
+
+  items.push({
+    id: makeId(),
+    time: fromMinutes(toMinutes(finalItem.time) - 30),
+    placeName: hotelName,
+    category: '숙소',
+    description: '맡겨 둔 짐을 찾아 공항으로 출발해요.',
+    estCostKrw: 0,
+    mustVisit: false,
+  })
+  items.sort(byTime)
+}
+
 function pickFlight(ai: AiItinerary, input: PlanInput, offers: Offers): { choice: Itinerary['flight']; krw: number } {
   if (input.flight.mode === 'booked') {
     return { choice: { kind: 'booked', offerId: null, reason: '' }, krw: input.flight.totalKrw }
@@ -100,6 +144,7 @@ export function finalizeItinerary(ai: AiItinerary, ctx: FinalizeContext): Itiner
 
   const flight = pickFlight(ai, input, offers)
   const stay = pickStay(ai, input, offers)
+  ensureLuggagePickup(days, stayName(input, offers, stay.choice), makeId)
   const foodKrw = nonNegative(ai.budget.foodKrw)
   const localTransportKrw = nonNegative(ai.budget.localTransportKrw)
   const extraKrw = nonNegative(ai.budget.extraKrw)

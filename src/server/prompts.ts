@@ -9,8 +9,15 @@ export const GENERATE_SYSTEM = `당신은 한국인 여행자를 위한 현지 �
 - days는 <dates>의 날짜를 순서대로 하나씩, 빠짐없이 만듭니다.
 - 하루 장소 수는 일정 강도에 맞춥니다. 여유 3~4곳, 보통 5~6곳, 빡빡 7~8곳. category "이동" 항목은 장소 수에 세지 않습니다.
 - 같은 날 장소는 가까운 곳끼리 묶어 동선이 되돌아가지 않게 하고, items는 time 순서로 씁니다. time은 HH:mm 24시간 형식입니다.
+- category "이동"은 역·공항·터미널처럼 교통수단을 타고 내리는 곳에만 씁니다. 공원·거리·시장처럼 둘러보는 곳은 이동이 아니라 알맞은 다른 category로 씁니다.
+- 이동 항목의 time은 그곳에서 출발하는 시각입니다. 다른 항목의 time은 그곳에 도착하는 시각입니다. 다음 항목의 time은 앞 항목의 머무는 시간과 실제 이동 소요 시간(도보·환승·대기 포함)을 더한 뒤로 잡습니다.
 - 숙소가 정해져 있으면 매일 숙소에서 출발해 숙소로 돌아온다고 보고 짭니다.
-- 첫날은 도착 시각 이후, 마지막 날은 출발 시각 3시간 전까지만 일정을 넣습니다. 항공 정보가 없으면 첫날 10:00부터 마지막 날 18:00까지로 봅니다.
+- 첫날: 국제선 도착 후 입국 심사와 수하물 수령에 90분이 걸린다고 보고, 공항을 떠나는 이동 항목은 착륙 시각 90분 뒤 이후로 둡니다. 숙소 체크인은 보통 15:00 이후라 그 전에는 짐만 맡긴다고 설명합니다.
+- 마지막 날: 항공편 출발 3시간 전에는 공항에 도착해 있어야 합니다. 공항까지 실제 소요 시간을 거꾸로 계산해 공항으로 가는 이동 항목을 두고, 그 전에 숙소에 들러 맡긴 짐을 찾는 숙소 항목을 넣습니다.
+- 항공 후보의 outboundDepart·outboundArrive는 가는 편 시각이고 귀국편 시각은 없습니다. 귀국편 시각을 모르면 마지막 날 18:00까지 일정을 넣고 그 뒤 공항으로 간다고 봅니다. 항공 정보가 전혀 없으면 첫날 10:00 착륙으로 봅니다. 가정한 시각은 summary에 밝힙니다.
+- 야경·일몰·전망대 야경을 내세우는 장소는 그 도시의 해당 날짜 일몰 시각 이후에 머물도록 배치합니다. 일몰 전 입장이면 일몰 뒤까지 머무는 시간을 잡습니다.
+- 그날의 theme과 전체 summary는 실제 items와 맞아야 합니다. theme에 쓴 장소·활동은 반드시 그날 items에 있어야 합니다.
+- 같은 동네에 하루 식사와 방문이 몰리지 않게, 여행 전체에서 식당은 여러 지역에 고르게 나눕니다. 숙소 주변은 예외입니다.
 - 점심과 저녁을 매일 넣고, 휴무일과 영업시간 상식을 고려합니다.
 - <must_visit>의 장소는 반드시 넣고 mustVisit을 true로 합니다. 나머지 항목은 false입니다.
 - 추가 요청(notes)과 여행 스타일을 우선 반영합니다.
@@ -73,8 +80,8 @@ function offersForPrompt(offers: Offers) {
       id: f.offerId,
       airline: f.airline,
       flightNumbers: f.flightNumbers,
-      depart: `${f.departAirport} ${f.departTime}`,
-      arrive: `${f.arriveAirport} ${f.arriveTime}`,
+      outboundDepart: `${f.departAirport} ${f.departTime}`,
+      outboundArrive: `${f.arriveAirport} ${f.arriveTime}`,
       durationMin: f.durationMin,
       stops: f.stops,
       roundTripPriceKrw: f.priceKrw,

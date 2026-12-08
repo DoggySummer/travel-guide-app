@@ -41,8 +41,8 @@ function FlightCard({ offer, reason }: { offer: FlightOffer; reason?: string }) 
         <span className="shrink-0 font-semibold text-ink">{formatKrw(offer.priceKrw)}</span>
       </div>
       <p className="text-label text-muted">
-        {offer.departAirport} {offer.departTime.slice(11)} → {offer.arriveAirport} {offer.arriveTime.slice(11)} ·{' '}
-        {formatDuration(offer.durationMin)} · {offer.stops === 0 ? '직항' : `경유 ${offer.stops}회`} · 왕복
+        가는 편 {offer.departAirport} {offer.departTime.slice(11)} → {offer.arriveAirport} {offer.arriveTime.slice(11)} ·{' '}
+        {formatDuration(offer.durationMin)} · {offer.stops === 0 ? '직항' : `경유 ${offer.stops}회`} · 왕복 요금
       </p>
       {reason && <p className="mt-1 text-content text-body">{reason}</p>}
       <ExternalLink href={offer.link}>Google Flights에서 보기</ExternalLink>
@@ -84,6 +84,13 @@ export function BudgetTab({ plan, itinerary }: { plan: PlanDto; itinerary: Itine
   const offers = plan.offers ?? { flights: [], hotels: [], flightError: null, hotelError: null }
   const input = plan.input
 
+  // 조회에 실패한 항목은 0원이 아니라 '조회 실패'로 보여주고, 총비용에서 빠졌다고 알린다.
+  const unavailable = {
+    flightKrw: itinerary.flight.kind === 'unavailable',
+    stayKrw: itinerary.stay.kind === 'unavailable',
+  } as Partial<Record<(typeof LINE)[number]['key'], boolean>>
+  const excluded = [unavailable.flightKrw && '항공', unavailable.stayKrw && '숙박'].filter(Boolean).join('·')
+
   const chosenFlight = offers.flights.find((f) => f.offerId === itinerary.flight.offerId)
   const chosenHotel = offers.hotels.find((h) => h.offerId === itinerary.stay.offerId)
 
@@ -102,7 +109,7 @@ export function BudgetTab({ plan, itinerary }: { plan: PlanDto; itinerary: Itine
   return (
     <section className="px-4">
       <p className="text-label font-semibold uppercase tracking-label text-muted">
-        예상 총비용 · {input.adults + input.children}명
+        예상 총비용 · {input.adults + input.children}명{excluded && ` · ${excluded} 제외`}
       </p>
       <p className="text-amount font-bold tracking-title text-ink">{formatKrw(b.totalKrw)}</p>
 
@@ -119,7 +126,11 @@ export function BudgetTab({ plan, itinerary }: { plan: PlanDto; itinerary: Itine
           <li key={line.key} className={`flex min-h-11 items-center gap-2 px-3 py-3 ${i > 0 ? 'border-t border-divider' : ''}`}>
             <span className={`shrink-0 rounded-full px-2 py-0.5 text-label font-semibold ${line.tag}`}>{line.label}</span>
             <span className="flex-1" />
-            <span className="text-content font-semibold text-ink">{formatKrw(b[line.key])}</span>
+            {unavailable[line.key] ? (
+              <span className="text-content text-muted">조회 실패</span>
+            ) : (
+              <span className="text-content font-semibold text-ink">{formatKrw(b[line.key])}</span>
+            )}
           </li>
         ))}
       </ul>

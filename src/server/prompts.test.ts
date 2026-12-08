@@ -133,3 +133,10 @@ describe('buildReviseMessage / toAiItinerary', () => {
     expect(text).toContain('<request>\n둘째 날 라멘집 추가해줘\n</request>')
   })
 })
+
+describe('일정 규칙', () => {
+  test('항공 후보 시각을 가는 편으로 표시한다', () => {
+    const text = buildGenerateMessage(input, offers)
+    expect(text).toContain('"outboundArrive": "PVG 2026-12-18 10:10"')
+  })
+})

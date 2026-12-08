@@ -258,3 +258,50 @@ describe('수정 후 처리', () => {
     expect(out.days[0].items[1].place).toBeUndefined()
   })
 })
+
+describe('마지막 날 짐 찾기', () => {
+  const item = (time: string, placeName: string, category: AiItinerary['days'][number]['items'][number]['category']) => ({
+    time,
+    placeName,
+    category,
+    description: '',
+    estCostKrw: 0,
+    mustVisit: false,
+  })
+  const lastDay = (items: AiItinerary['days'][number]['items']) =>
+    ai({
+      days: [
+        { date: '2026-12-18', theme: '첫날', items: [item('10:00', 'Oriental Pearl Tower (동방명주)', '랜드마크'), item('12:00', '신천지', '랜드마크')] },
+        { date: '2026-12-19', theme: '귀국', items },
+      ],
+    })
+
+  test('관광 뒤 바로 공항으로 가면 이동 30분 전에 숙소 항목을 넣는다', () => {
+    const it = finalizeItinerary(
+      lastDay([item('09:30', '호텔', '숙소'), item('10:00', '시장', '음식점'), item('16:00', '라멘', '음식점'), item('17:00', '역', '이동')]),
+      ctx,
+    )
+    const items = it.days[1].items
+    expect(items.map((i) => `${i.time} ${i.placeName}`)).toEqual(['09:30 호텔', '10:00 시장', '16:00 라멘', '16:30 호텔', '17:00 역'])
+    expect(items[3].category).toBe('숙소')
+  })
+
+  test('이미 숙소에 들르면 넣지 않는다', () => {
+    const it = finalizeItinerary(
+      lastDay([item('10:00', '시장', '음식점'), item('13:00', '호텔', '숙소'), item('13:30', '공항', '이동')]),
+      ctx,
+    )
+    expect(it.days[1].items.filter((i) => i.category === '숙소')).toHaveLength(1)
+  })
+
+  test('마지막이 이동이 아니거나 숙소가 없으면 넣지 않는다', () => {
+    const notMove = finalizeItinerary(lastDay([item('10:00', '시장', '음식점'), item('12:00', '공원', '자연')]), ctx)
+    expect(notMove.days[1].items.some((i) => i.category === '숙소')).toBe(false)
+
+    const noHotel = finalizeItinerary(lastDay([item('10:00', '시장', '음식점'), item('17:00', '역', '이동')]), {
+      ...ctx,
+      offers: { ...offers, hotels: [] },
+    })
+    expect(noHotel.days[1].items.some((i) => i.category === '숙소')).toBe(false)
+  })
+})
