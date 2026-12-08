@@ -22,6 +22,7 @@ export const GENERATE_SYSTEM = `당신은 한국인 여행자를 위한 현지 �
 - <must_visit>의 장소는 반드시 넣고 mustVisit을 true로 합니다. 나머지 항목은 false입니다.
 - 추가 요청(notes)과 여행 스타일을 우선 반영합니다.
 - estCostKrw는 일행 전체 기준 원화 추정치이며, 무료면 0입니다.
+- 항공편은 직항(stops 0)을 우선합니다. 직항 후보가 있으면 직항 중에서 시간과 가격을 비교해 고르고, 경유편은 직항이 하나도 없거나 직항보다 일행 전체 기준으로 확연히 싸고(30% 이상) 총 소요 시간이 직항의 2배를 넘지 않을 때만 고릅니다. 도착 시각이 조금 이르다는 이유만으로 경유편을 고르지 않습니다.
 - flightChoice와 stayChoice의 offerId는 <offers>에 있는 id 중 하나를 고르고, 후보가 없으면 null로 둡니다. reason은 고른 이유 한 문장입니다.
 - budget의 foodKrw, localTransportKrw, extraKrw는 여행 전체의 일행 기준 원화 추정치입니다. 항공·숙박 금액은 넣지 않습니다. notes에는 예산 관련 팁 한두 문장을 씁니다.
 - title은 20자 이내, summary는 2~3문장, theme은 한 줄로, 모두 한국어로 씁니다.`

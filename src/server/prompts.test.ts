@@ -140,3 +140,8 @@ describe('일정 규칙', () => {
     expect(text).toContain('"outboundArrive": "PVG 2026-12-18 10:10"')
   })
 })
+
+test('직항 우선 규칙을 시스템 프롬프트에 넣는다', async () => {
+  const { GENERATE_SYSTEM } = await import('./prompts')
+  expect(GENERATE_SYSTEM).toContain('직항(stops 0)을 우선')
+})
