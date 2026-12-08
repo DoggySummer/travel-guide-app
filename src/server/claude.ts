@@ -10,14 +10,16 @@ import {
   type Offers,
   type PlanInput,
 } from '@/lib/schema'
+import type { z } from 'zod'
 import { env, isMock } from './env'
 import { mockItinerary, mockRevision } from './fixtures/mock'
 import { GENERATE_SYSTEM, REVISE_SYSTEM, buildGenerateMessage, buildReviseMessage, type ReviseArgs } from './prompts'
 
 const PLAN_MODEL = 'claude-opus-5-5'
 const LIGHT_MODEL = 'claude-haiku-5-5'
-// 비스트리밍 요청에서 32000은 SDK가 "Streaming is required"로 거부한다(예상 소요 10분 초과). 계획의 대안대로 16000을 쓴다.
-const PLAN_MAX_TOKENS = 16000
+// adaptive thinking은 max_tokens 안에서 생각과 답을 함께 쓴다. 16000이면 규칙이 많을 때 답이 잘려서,
+// 스트리밍으로 받으면서 32000까지 허용한다(비스트리밍은 SDK가 "Streaming is required"로 거부).
+const PLAN_MAX_TOKENS = 32000
 const IATA = /^[A-Z]{3}$/
 
 /** 응답이 거절·잘림·형식 오류일 때. 파이프라인이 1회 재시도한다. */
@@ -41,34 +43,51 @@ function checkStop(stopReason: string | null): void {
   }
 }
 
+type PlanRequest = { system: string; content: string }
+
+/**
+ * 일정용 구조화 출력을 스트리밍으로 받는다.
+ * messages.parse는 응답이 잘려도 stop_reason을 보기 전에 JSON 파싱부터 하다가 AnthropicError를 던진다.
+ * 그러면 잘림·형식 오류가 ClaudeOutputError로 분류되지 않아 재시도도 안내 문구도 없이 실패한다.
+ * 그래서 파싱은 stop_reason을 확인한 뒤 직접 한다.
+ */
+async function requestPlan<S extends z.ZodType>(schema: S, { system, content }: PlanRequest): Promise<z.infer<S>> {
+  const { type, schema: jsonSchema } = zodOutputFormat(schema)
+  const message = await anthropic()
+    .messages.stream({
+      model: PLAN_MODEL,
+      max_tokens: PLAN_MAX_TOKENS,
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'high', format: { type, schema: jsonSchema } },
+      system,
+      messages: [{ role: 'user', content }],
+    })
+    .finalMessage()
+  checkStop(message.stop_reason)
+
+  const text = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
+  let json: unknown
+  try {
+    json = JSON.parse(text)
+  } catch {
+    throw new ClaudeOutputError('AI 응답 형식이 올바르지 않아요.')
+  }
+  const parsed = schema.safeParse(json)
+  if (!parsed.success) {
+    console.warn('Claude 출력 검증 실패:', parsed.error.message)
+    throw new ClaudeOutputError('AI 응답 형식이 올바르지 않아요.')
+  }
+  return parsed.data
+}
+
 export async function generateItinerary(input: PlanInput, offers: Offers): Promise<AiItinerary> {
   if (isMock()) return mockItinerary(input, offers)
-  const response = await anthropic().messages.parse({
-    model: PLAN_MODEL,
-    max_tokens: PLAN_MAX_TOKENS,
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'high', format: zodOutputFormat(AiItinerarySchema) },
-    system: GENERATE_SYSTEM,
-    messages: [{ role: 'user', content: buildGenerateMessage(input, offers) }],
-  })
-  checkStop(response.stop_reason)
-  if (!response.parsed_output) throw new ClaudeOutputError('AI 응답 형식이 올바르지 않아요.')
-  return response.parsed_output
+  return requestPlan(AiItinerarySchema, { system: GENERATE_SYSTEM, content: buildGenerateMessage(input, offers) })
 }
 
 export async function reviseItinerary(args: ReviseArgs): Promise<AiRevision> {
   if (isMock()) return mockRevision(args)
-  const response = await anthropic().messages.parse({
-    model: PLAN_MODEL,
-    max_tokens: PLAN_MAX_TOKENS,
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'high', format: zodOutputFormat(AiRevisionSchema) },
-    system: REVISE_SYSTEM,
-    messages: [{ role: 'user', content: buildReviseMessage(args) }],
-  })
-  checkStop(response.stop_reason)
-  if (!response.parsed_output) throw new ClaudeOutputError('AI 응답 형식이 올바르지 않아요.')
-  return response.parsed_output
+  return requestPlan(AiRevisionSchema, { system: REVISE_SYSTEM, content: buildReviseMessage(args) })
 }
 
 export async function guessAirports(
